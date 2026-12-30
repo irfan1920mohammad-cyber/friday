@@ -1,8 +1,15 @@
 <div align="center">
 
-<img src="docs/images/icon.png" alt="Jarvis" width="96" />
+<img src="docs/images/icon.png" alt="Friday" width="96" />
 
-# Jarvis
+# Friday
+
+> **Friday** is our upgraded fork of the open-source [Jarvis](https://github.com/judejulius/jarvis) Android
+> assistant (GPL-3.0, see [NOTICE](NOTICE)): same proven voice + phone-control engine, rebranded as Friday
+> with a Hinglish-first female voice persona and a hybrid online + offline AI brain.
+> *"Hey Friday, WhatsApp kholo."* Full plan and roadmap: [FRIDAY.md](FRIDAY.md).
+
+## Jarvis (upstream base)
 
 **A voice assistant for Android that uses your phone for you.**
 

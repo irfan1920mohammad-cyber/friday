@@ -15,10 +15,10 @@ class PersonaTest {
     private fun at(iso: String) = Instant.parse(iso)
 
     @Test fun greetingFollowsTheTimeOfDay() {
-        assertEquals("Hello sir, good morning. What's the task for today?", Persona.greeting(8))
-        assertEquals("Hello sir, good afternoon. What's the task for today?", Persona.greeting(13))
-        assertEquals("Hello sir, good evening. What's the task for today?", Persona.greeting(19))
-        assertEquals("Hello sir, good evening. What's the task for today?", Persona.greeting(2))
+        assertEquals("Hello sir, good morning. I am Friday. What's the task for today?", Persona.greeting(8))
+        assertEquals("Hello sir, good afternoon. I am Friday. What's the task for today?", Persona.greeting(13))
+        assertEquals("Hello sir, good evening. I am Friday. What's the task for today?", Persona.greeting(19))
+        assertEquals("Hello sir, good evening. I am Friday. What's the task for today?", Persona.greeting(2))
         assertEquals(Persona.Daypart.MORNING, Persona.daypart(4))
         assertEquals(Persona.Daypart.MORNING, Persona.daypart(11))
         assertEquals(Persona.Daypart.AFTERNOON, Persona.daypart(12))
@@ -31,7 +31,7 @@ class PersonaTest {
         val store = MemoryStore()
         var now = at("2026-11-05T03:30:00Z") // 09:00 in India
         val g = DailyGreeting(store, { ZoneId.of("Asia/Kolkata") }, { now })
-        assertEquals("Hello sir, good morning. What's the task for today?", g.takeGreeting())
+        assertEquals("Hello sir, good morning. I am Friday. What's the task for today?", g.takeGreeting())
         assertNull(g.takeGreeting())
         now = at("2026-11-05T12:00:00Z")
         assertNull(g.takeGreeting())
@@ -61,7 +61,7 @@ class PersonaTest {
         val store = MemoryStore()
         var zone = ZoneId.of("Asia/Kolkata")
         val g = DailyGreeting(store, { zone }, { at("2026-11-05T05:00:00Z") })
-        assertEquals("Hello sir, good morning. What's the task for today?", g.takeGreeting()) // 10:30 Nov 5
+        assertEquals("Hello sir, good morning. I am Friday. What's the task for today?", g.takeGreeting()) // 10:30 Nov 5
         zone = ZoneId.of("Europe/London") // same instant, still Nov 5 there
         assertNull(g.takeGreeting())
     }

@@ -11,6 +11,8 @@ class FastCommandRouterTest {
     @Test fun opensAppsInEnglish() {
         assertEquals(FastCommand.OpenApp("youtube"), p("open YouTube"))
         assertEquals(FastCommand.OpenApp("whatsapp"), p("Hey Jarvis, open WhatsApp."))
+        assertEquals(FastCommand.OpenApp("whatsapp"), p("Hey Friday, open WhatsApp."))
+        assertEquals(FastCommand.OpenApp("youtube"), p("Friday YouTube kholo"))
         assertEquals(FastCommand.OpenApp("chrome"), p("please launch the chrome app"))
         assertEquals(FastCommand.OpenApp("settings"), p("open settings"))
         assertEquals(FastCommand.OpenApp("play store"), p("can you open play store please"))
@@ -22,6 +24,59 @@ class FastCommandRouterTest {
         assertEquals(FastCommand.OpenApp("youtube"), p("यूट्यूब खोलो"))
         assertEquals(FastCommand.OpenApp("whatsapp"), p("व्हाट्सएप खोलो"))
         assertEquals(FastCommand.OpenApp("instagram"), p("open karo instagram"))
+    }
+
+    @Test fun sendsWhatsAppMessages() {
+        assertEquals(
+            FastCommand.SendWhatsApp("rahul", "main aa raha hoon"),
+            p("Rahul ko WhatsApp par message karo main aa raha hoon")
+        )
+        assertEquals(
+            FastCommand.SendWhatsApp("rahul", "main late hoon"),
+            p("WhatsApp par Rahul ko bolo main late hoon")
+        )
+        assertEquals(
+            FastCommand.SendWhatsApp("rahul", "i will call you"),
+            p("send a WhatsApp message to Rahul saying I will call you")
+        )
+        assertEquals(
+            FastCommand.SendWhatsApp("rahul sharma", "main ghar pahuch gaya"),
+            p("message Rahul Sharma on WhatsApp that main ghar pahuch gaya")
+        )
+        // Opening WhatsApp is still just opening it, and a message with no text is not a send.
+        assertEquals(FastCommand.OpenApp("whatsapp"), p("WhatsApp kholo"))
+        assertNull(p("rahul ko whatsapp par message karo"))
+    }
+
+    @Test fun sendsTelegramMessages() {
+        assertEquals(
+            FastCommand.SendTelegram("rahul", "main aa raha hoon"),
+            p("Rahul ko Telegram par message karo main aa raha hoon")
+        )
+        assertEquals(
+            FastCommand.SendTelegram("rahul", "main late hoon"),
+            p("Telegram par Rahul ko bolo main late hoon")
+        )
+        assertEquals(
+            FastCommand.SendTelegram("rahul", "i will call you"),
+            p("send a Telegram message to Rahul saying I will call you")
+        )
+        assertEquals(FastCommand.OpenApp("telegram"), p("Telegram kholo"))
+        assertNull(p("rahul ko telegram par message karo"))
+    }
+
+    @Test fun readsNotificationsAloud() {
+        assertEquals(FastCommand.ReadNotifications, p("notifications padho"))
+        assertEquals(FastCommand.ReadNotifications, p("mere notifications sunao"))
+        assertEquals(FastCommand.ReadNotifications, p("read my notifications"))
+        // Opening the shade is still just opening it.
+        assertEquals(FastCommand.Press("notifications"), p("open notifications"))
+    }
+
+    @Test fun morningBrief() {
+        assertEquals(FastCommand.MorningBrief, p("morning brief"))
+        assertEquals(FastCommand.MorningBrief, p("aaj ka plan"))
+        assertEquals(FastCommand.MorningBrief, p("aaj ki khabar batao"))
     }
 
     @Test fun navigationKeys() {

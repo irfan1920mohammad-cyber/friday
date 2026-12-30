@@ -6,7 +6,7 @@ package com.jarvis.assistant.router
  */
 object MemoryIntentParser {
     private val OPT = RegexOption.IGNORE_CASE
-    private val GREETING = Regex("""^(?:(?:hey|ok|okay)\s+)?jarvis[,.]?\s+""", OPT)
+    private val GREETING = Regex("""^(?:(?:hey|ok|okay)\s+)?(?:jarvis|friday)[,.]?\s+""", OPT)
 
     private val TEACH_WHEN = Regex(
         """^(?:when|if|whenever) i (?:say|said|tell you|ask for|call)\s+["“']?(.+?)["”']?,?\s+(?:then\s+|you should\s+|please\s+)?""" +

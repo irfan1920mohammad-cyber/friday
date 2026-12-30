@@ -51,6 +51,28 @@ object FastCommandRouter {
     private val CALL_B = Regex("""^(.+?) ko (?:call|phone|dial)(?: karo| kar do| lagao| laga do| kijiye| kar de)?$|^(.+?) ko (?:phone|call) (?:lagao|laga do|karo|kar do)$""")
     private val NOT_A_NAME = setOf("me", "him", "her", "them", "us", "back", "again", "it", "someone", "somebody", "anyone", "a", "the", "number", "now", "later")
 
+    // WhatsApp message patterns. Each captures (name, text) as groups 1 and 2; every other group is non-capturing.
+    private val WA_ME = "message"
+    private val WA_FILLER = "(?:(?:message|messages|msg) )?(?:(?:karo|kar do|bolo|batao|likho|karna) )?"
+    private val WA_EN = Regex("""^(?:send )?(?:a )?whatsapp message (?:to|ko) (.+?) (?:saying|that|ki) (.+)$""")
+    private val WA_B = Regex("""^${WA_ME} (.+?) on whatsapp (?:(?:saying|that|ki) )?(.+)$""")
+    private val WA_C = Regex("""^(.+?) ko whatsapp (?:(?:par|pe|me|mein) )?$WA_FILLER(.+)$""")
+    private val WA_D = Regex("""^whatsapp (?:(?:par|pe|me|mein) )?(.+?) ko (?:(?:message|messages|msg|bolo|batao) )?(?:ki )?(.+)$""")
+    private val WA_OPEN_VERBS = setOf("kholo", "khol", "open", "chalao", "chala", "dikhao", "karo", "kar", "do", "band", "show", "bhejo")
+
+    private val MORNING_BRIEF = Regex("""^(?:morning brief|aaj ka plan|aaj ki khabar(?: batao)?|subah ki khabar|aaj ka haal(?: batao)?)$""")
+
+    // Same shapes as the WhatsApp patterns, for Telegram (groups 1 and 2 are name and text).
+    private val TG_EN = Regex("""^(?:send )?(?:a )?telegram message (?:to|ko) (.+?) (?:saying|that|ki) (.+)$""")
+    private val TG_B = Regex("""^${WA_ME} (.+?) on telegram (?:(?:saying|that|ki) )?(.+)$""")
+    private val TG_C = Regex("""^(.+?) ko telegram (?:(?:par|pe|me|mein) )?$WA_FILLER(.+)$""")
+    private val TG_D = Regex("""^telegram (?:(?:par|pe|me|mein) )?(.+?) ko (?:(?:message|messages|msg|bolo|batao) )?(?:ki )?(.+)$""")
+
+    private val READ_NOTIFICATIONS = Regex(
+        """^(?:read|sunao|suna do|padho|padh ke sunao|batao)(?: my| mere)? notifications?(?: aloud| sunao| padho)?$""" +
+            """|^(?:my|mere) notifications? (?:padho|sunao|batao)$|^notifications? (?:padho|sunao|batao)$"""
+    )
+
     private val PAGES = linkedMapOf(
         "wifi" to "wifi", "wi fi" to "wifi", "bluetooth" to "bluetooth", "battery" to "battery", "display" to "display",
         "brightness" to "display", "sound" to "sound", "location" to "location", "gps" to "location", "airplane" to "airplane",
@@ -77,7 +99,7 @@ object FastCommandRouter {
     private val SEARCH_SITE = Regex("""^(.+?) (?:on|in|par|pe|me|mein) (google|youtube)(?: search)?$""")
     private val IN_APP_WORDS = setOf("spotify", "amazon", "flipkart", "zomato", "swiggy", "instagram", "whatsapp", "telegram", "facebook", "twitter", "netflix", "hotstar", "gmail", "maps", "paytm", "phonepe", "uber", "ola")
 
-    private val TYPE_RAW = Regex("""^\W*(?:(?:hey|ok|okay)\s+jarvis\W*)?(?:please\s+)?type\s+(.+?)[\s.]*$""", RegexOption.IGNORE_CASE)
+    private val TYPE_RAW = Regex("""^\W*(?:(?:hey|ok|okay)\s+(?:jarvis|friday)\W*)?(?:please\s+)?type\s+(.+?)[\s.]*$""", RegexOption.IGNORE_CASE)
     private val TAP_A = Regex("""^(?:tap|click|press|touch|select|dabao|dabana)(?: on)?(?: the)? (.{1,30}?)(?: button| option| icon| tab)?$""")
     private val TAP_B = Regex("""^(.{1,30}?) (?:dabao|dabana|dabaiye|click karo|tap karo|press karo)$""")
     private val TAP_GENERIC = setOf("it", "this", "that", "screen", "anywhere", "here", "there", "something")
@@ -92,6 +114,9 @@ object FastCommandRouter {
     fun parse(raw: String): FastCommand? {
         val t = Lexicon.clean(raw)
         if (t.isEmpty()) return null
+        // WhatsApp first: a message can be longer than MAX_WORDS and must not be read as a settings guide.
+        whatsappMessage(t)?.let { return it }
+        telegramMessage(t)?.let { return it }
         GuideTopic.parse(t)?.let { return it }
         val words = t.split(' ')
         if (words.size > MAX_WORDS) return null
@@ -103,9 +128,9 @@ object FastCommandRouter {
             else -> return null
         }
         return mode(t) ?: language(t, words) ?: runtime(t)
-            ?: press(t) ?: screenshotOrLock(t) ?: scroll(words)
+            ?: readNotifications(t) ?: press(t) ?: screenshotOrLock(t) ?: scroll(words)
             ?: volume(t, words) ?: flashlight(words) ?: media(words)
-            ?: query(t) ?: timerOrAlarm(t, words) ?: dial(t) ?: callContact(t)
+            ?: query(t) ?: morningBrief(t) ?: timerOrAlarm(t, words) ?: dial(t) ?: callContact(t)
             ?: settingsPage(t, words) ?: camera(t)
             ?: playYouTube(t)
             ?: open(t)
@@ -256,6 +281,53 @@ object FastCommandRouter {
         val number = m.groupValues[1].filter { it.isDigit() || it == '+' }
         return if (number.count { it.isDigit() } >= 6) FastCommand.Dial(number) else null
     }
+
+    /**
+     * A WhatsApp message in English or Hinglish: "send a whatsapp message to rahul saying …",
+     * "rahul ko whatsapp par message karo …", "whatsapp par rahul ko bolo …".
+     * Returns null for anything that is just opening WhatsApp, so "WhatsApp kholo" stays an open-app command.
+     */
+    private fun whatsappMessage(t: String): FastCommand.SendWhatsApp? {
+        if (!t.contains("whatsapp") && !t.contains("whats app") && !t.contains("watsapp")) return null
+        val matches = listOfNotNull(
+            WA_EN.matchEntire(t), WA_B.matchEntire(t), WA_C.matchEntire(t), WA_D.matchEntire(t)
+        )
+        for (m in matches) {
+            val name = m.groupValues[1].trim().removePrefix("to ").removePrefix("ko ").trim()
+            val text = m.groupValues[2].trim().trim(':', ',')
+            val nw = name.split(' ')
+            if (name.isEmpty() || nw.size > 3 || nw.first() in NOT_A_NAME || name == "whatsapp") continue
+            if (name.any { it.isDigit() } || !name.any { it.isLetter() }) continue
+            if (text.isEmpty() || text.length > 300 || text.split(' ').size > 40) continue
+            if (text.substringBefore(' ') in WA_OPEN_VERBS) continue // "whatsapp rahul ko kholo" is an open, not a message
+            return FastCommand.SendWhatsApp(name, text)
+        }
+        return null
+    }
+
+    private fun morningBrief(t: String): FastCommand? = if (MORNING_BRIEF.matches(t)) FastCommand.MorningBrief else null
+
+    /** Telegram twin of [whatsappMessage]: "rahul ko telegram par message karo …", "telegram par rahul ko bolo …". */
+    private fun telegramMessage(t: String): FastCommand.SendTelegram? {
+        if (!t.contains("telegram")) return null
+        val matches = listOfNotNull(
+            TG_EN.matchEntire(t), TG_B.matchEntire(t), TG_C.matchEntire(t), TG_D.matchEntire(t)
+        )
+        for (m in matches) {
+            val name = m.groupValues[1].trim().removePrefix("to ").removePrefix("ko ").trim()
+            val text = m.groupValues[2].trim().trim(':', ',')
+            val nw = name.split(' ')
+            if (name.isEmpty() || nw.size > 3 || nw.first() in NOT_A_NAME || name == "telegram") continue
+            if (name.any { it.isDigit() } || !name.any { it.isLetter() }) continue
+            if (text.isEmpty() || text.length > 300 || text.split(' ').size > 40) continue
+            if (text.substringBefore(' ') in WA_OPEN_VERBS) continue
+            return FastCommand.SendTelegram(name, text)
+        }
+        return null
+    }
+
+    private fun readNotifications(t: String): FastCommand? =
+        if (READ_NOTIFICATIONS.matches(t)) FastCommand.ReadNotifications else null
 
     private fun callContact(t: String): FastCommand? {
         val m = CALL_A.matchEntire(t) ?: CALL_B.matchEntire(t) ?: return null

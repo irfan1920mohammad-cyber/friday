@@ -223,7 +223,8 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putString("voice_engine", v).apply()
 
     var kokoroSpeaker: Int
-        get() = prefs.getInt("kokoro_sid", KOKORO_VOICES.first().sid)
+        // Friday's default voice: Emma, a British female Kokoro voice (user can change it in Settings).
+        get() = prefs.getInt("kokoro_sid", KOKORO_VOICES.first { it.name == "Emma" }.sid)
         set(v) = prefs.edit().putInt("kokoro_sid", v).apply()
 
     var voiceSpeed: Float

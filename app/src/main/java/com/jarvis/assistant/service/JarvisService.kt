@@ -458,8 +458,17 @@ class JarvisService : Service() {
         }
     }
 
-    /** What Jarvis says when woken and the user has not started speaking: the day's first greeting, otherwise "Yes?". */
-    private fun wakePrompt(): String = greeting.takeGreeting() ?: "Yes?"
+    /**
+     * What Friday says when woken and the user has not started speaking. On the day's first wake it
+     * greets and automatically adds the morning brief (date, time, battery, sound, next alarm);
+     * after that it just says "Yes?".
+     */
+    private fun wakePrompt(): String {
+        val first = greeting.takeGreeting() ?: return "Yes?"
+        val brief = runCatching { fastActions.briefFacts() }.getOrNull().orEmpty()
+        return if (brief.isBlank()) first
+        else first.removeSuffix(" What's the task for today?") + " " + brief + " What's the task for today?"
+    }
 
     /** Offline English recognition, unless the user chose Hindi/Hinglish (then Google's recognizer is used). */
     private val useOfflineAsr get() = voice.canTranscribe && settings.speechLanguage == "en"
@@ -659,7 +668,8 @@ class JarvisService : Service() {
     private fun typeOf(c: FastCommand) = when (c) {
         is FastCommand.Volume, is FastCommand.Flashlight, is FastCommand.Media, is FastCommand.Ask,
         is FastCommand.SetMode, is FastCommand.SetLanguage, is FastCommand.SetAlarm, is FastCommand.SetTimer,
-        FastCommand.Screenshot, FastCommand.LockScreen, is FastCommand.RuntimeControl,
+        FastCommand.Screenshot, FastCommand.LockScreen, is FastCommand.RuntimeControl, FastCommand.MorningBrief,
+        FastCommand.ReadNotifications,
         -> TaskType.INSTANT
         else -> TaskType.PHONE
     }
@@ -913,6 +923,7 @@ class JarvisService : Service() {
 
     private fun needsUnlock(c: FastCommand) = when (c) {
         is FastCommand.Volume, is FastCommand.Flashlight, is FastCommand.Media, is FastCommand.Ask,
+        FastCommand.MorningBrief,
         -> false
         else -> true
     }
@@ -1262,7 +1273,7 @@ class JarvisService : Service() {
         private const val TRIM_RUNNING_CRITICAL = 15 // ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
 
         /** The chat model's system prompt. It changes only with the language setting, so it stays cacheable. */
-        fun chatPrompt(speechLanguage: String) = "You are Jarvis, a helpful Android phone assistant. " +
+        fun chatPrompt(speechLanguage: String) = "You are Friday, a warm, helpful female Android phone assistant. " +
             "Reply naturally and concisely. ${ReplyLanguage.instruction(speechLanguage)} " +
             "You are in conversation mode and cannot operate the phone in this mode. " +
             "Never claim you performed a phone action."

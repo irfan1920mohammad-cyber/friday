@@ -12,6 +12,8 @@ class CleanTranscriptTest {
         assertEquals("Send my wife a message", c("hey jarvis send my wife a message"))
         assertEquals("Turn on the flashlight", c("Page Arvis turn on the flashlight"))
         assertEquals("Open YouTube", c("Jarvis, open YouTube"))
+        assertEquals("Open YouTube", c("hey friday open YouTube"))
+        assertEquals("Call mum", c("Friday, call mum"))
         assertEquals("Call mum", c("okay hey jar vis call mum"))
         assertEquals("", c("Hey Jervis."))
     }

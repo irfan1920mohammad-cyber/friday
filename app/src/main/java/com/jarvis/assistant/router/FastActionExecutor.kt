@@ -33,8 +33,10 @@ import com.jarvis.assistant.contacts.PhoneNumber
 import com.jarvis.assistant.memory.MemoryStore
 import com.jarvis.assistant.memory.SensitiveFilter
 import com.jarvis.assistant.runtime.EmbeddedRuntime
+import com.jarvis.assistant.service.FridayNotificationListener
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -145,6 +147,10 @@ class FastActionExecutor(
             Result(true, ok, if (ok) "The dialer is open with that number. Tap call to place it." else "I couldn't open the dialer.")
         }
         is FastCommand.CallContact -> callContact(cmd.name, canAct, asker)
+        is FastCommand.SendWhatsApp -> sendWhatsApp(cmd, recordStep, canAct, asker)
+        is FastCommand.SendTelegram -> sendTelegram(cmd, recordStep, canAct, asker)
+        FastCommand.MorningBrief -> morningBrief()
+        FastCommand.ReadNotifications -> readNotifications()
         is FastCommand.PlayYouTube -> if (settings.aiMode == AiMode.OFFLINE) Result(true, false, "YouTube search requires an online mode.") else playYouTube(cmd.query, recordStep, canAct)
         is FastCommand.TapText -> withPhoneControl { svc ->
             val msg = svc.tapByText(cmd.text, canAct)
@@ -209,7 +215,7 @@ class FastActionExecutor(
         val started = if (svc != null) svc.openPackage(entry.packageName, entry.activity) else startLaunchIntent(entry.packageName)
         if (!started) return Result(true, false, "I couldn't open ${entry.label}.", entry, how)
         if (svc == null) {
-            return Result(true, false, "I tried to open ${entry.label}. Turn on phone control in Jarvis so I can open apps reliably.", entry, how)
+            return Result(true, false, "I tried to open ${entry.label}. Turn on phone control in Friday so I can open apps reliably.", entry, how)
         }
         val shown = svc.waitForForeground(entry.packageName, FOREGROUND_WAIT_MS)
         val msg = if (shown) "Opened ${entry.label}." else "I asked Android to open ${entry.label}, but I couldn't confirm it came to the front."
@@ -238,7 +244,7 @@ class FastActionExecutor(
     }
 
     private inline fun withPhoneControl(block: (JarvisAccessibilityService) -> Result): Result {
-        val svc = a11y ?: return Result(true, false, "Please turn on phone control in the Jarvis app first.")
+        val svc = a11y ?: return Result(true, false, "Please turn on phone control in the Friday app first.")
         return block(svc)
     }
 
@@ -361,7 +367,7 @@ class FastActionExecutor(
         val intent = Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, cmd.hour)
             .putExtra(AlarmClock.EXTRA_MINUTES, cmd.minute)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis")
+            .putExtra(AlarmClock.EXTRA_MESSAGE, "Friday")
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         val ok = startIntent(intent)
         val h12 = if (cmd.hour % 12 == 0) 12 else cmd.hour % 12
@@ -372,7 +378,7 @@ class FastActionExecutor(
     private fun setTimer(cmd: FastCommand.SetTimer): Result {
         val intent = Intent(AlarmClock.ACTION_SET_TIMER)
             .putExtra(AlarmClock.EXTRA_LENGTH, cmd.seconds)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis")
+            .putExtra(AlarmClock.EXTRA_MESSAGE, "Friday")
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         val ok = startIntent(intent)
         val minutes = cmd.seconds / 60
@@ -393,7 +399,7 @@ class FastActionExecutor(
      */
     private fun playYouTube(rawQuery: String, recordStep: (String) -> Unit, canAct: () -> Boolean): Result {
         val query = YouTubeAction.cleanQuery(rawQuery)
-        val svc = a11y ?: return Result(true, false, "Please turn on phone control in the Jarvis app first.")
+        val svc = a11y ?: return Result(true, false, "Please turn on phone control in the Friday app first.")
         val installed = installedApps().any { it.packageName == YouTubeAction.packageName }
         if (!installed) {
             val url = "https://www.youtube.com/results?search_query=" + URLEncoder.encode(query, "UTF-8")
@@ -473,6 +479,237 @@ class FastActionExecutor(
         return placeCall(contact, number)
     }
 
+    /**
+     * Fast WhatsApp message: find the contact, confirm once, open the chat directly with a wa.me link
+     * (text pre-filled), and tap Send only when the user confirmed. No language model is involved.
+     * If phone control is off or Send is not found, the chat is left open with the message ready to send.
+     */
+    private fun sendWhatsApp(
+        cmd: FastCommand.SendWhatsApp,
+        recordStep: (String) -> Unit,
+        canAct: () -> Boolean,
+        asker: ((String) -> String?)?,
+    ): Result {
+        val waPackages = setOf("com.whatsapp", "com.whatsapp.w4b")
+        if (installedApps().none { it.packageName in waPackages }) {
+            return Result(true, false, "WhatsApp isn't installed on this phone.")
+        }
+        if (!resolver.hasContactsPermission()) {
+            askForPermissions()
+            return Result(true, false, "I need permission to read your contacts before I can message ${cmd.name}. I've opened the permission screen.")
+        }
+        val match = ContactMatcher.find(cmd.name, resolver.contacts())
+        val contact: ContactEntry = when {
+            match.matches.isEmpty() -> return Result(true, false, "I couldn't find anyone called ${cmd.name} in your contacts.")
+            match.ambiguous -> {
+                val options = match.matches.joinToString(" or ") { it.name }
+                if (asker == null) return Result(true, false, "${cmd.name} matches $options. Please say the full name.")
+                val answer = asker("Which one: $options?")
+                ContactMatcher.pick(answer.orEmpty(), match.matches)
+                    ?: return Result(true, false, "I'm not sure which one you meant, so I haven't sent anything.")
+            }
+            else -> match.matches.single()
+        }
+        val number = ContactMatcher.bestNumber(contact)
+            ?: return Result(true, false, "${contact.name} has no phone number saved.")
+        var digits = number.number.filter { it.isDigit() }
+        if (!number.number.trim().startsWith("+") && digits.length == 10 && Locale.getDefault().country == "IN") {
+            digits = "91$digits" // wa.me needs the full international number
+        }
+        if (digits.length !in 8..15) {
+            return Result(true, false, "${contact.name}'s number is saved without a country code, so I can't open a WhatsApp chat with it.")
+        }
+
+        // Sending is never done on a guess: sound-alike matches always confirm, others follow the settings toggle.
+        val weak = match.how in setOf("fuzzy", "sound", "prefix")
+        var confirmed = !settings.confirmSensitive && !weak
+        if (settings.confirmSensitive || weak) {
+            if (asker != null) {
+                val answer = asker("Send \"${cmd.text}\" to ${contact.name} on WhatsApp?")
+                if (!SensitiveActions.isYes(answer)) return Result(true, true, "Okay, I won't send it.")
+                confirmed = true
+            }
+        }
+        if (!canAct()) return Result(true, false, "Task stopped.")
+
+        val link = "https://wa.me/$digits?text=" + URLEncoder.encode(cmd.text, "UTF-8")
+        if (!startIntent(Intent(Intent.ACTION_VIEW, Uri.parse(link)))) {
+            return Result(true, false, "I couldn't open a WhatsApp chat with ${contact.name}.")
+        }
+        recordStep("Opened the WhatsApp chat with ${contact.name}.")
+        val svc = a11y ?: return Result(
+            true, true,
+            "I've opened your WhatsApp chat with ${contact.name} and typed the message. Turn on phone control in Friday and I'll tap Send myself, or tap Send now."
+        )
+        waitUntil(6_000) { svc.rootInActiveWindow?.packageName?.toString() in waPackages }
+        if (!confirmed) {
+            return Result(true, true, "Your WhatsApp chat with ${contact.name} is open with the message typed. Tap Send to send it.")
+        }
+        if (!canAct()) return Result(true, false, "Task stopped.")
+        waitUntil(5_000) {
+            svc.readScreen(150).elements.values.any { node ->
+                (node.contentDescription ?: node.text)?.toString()?.trim().equals("Send", ignoreCase = true)
+            }
+        }
+        val tapped = svc.tapByText("Send", canAct)
+        recordStep("Tapped Send.")
+        return if (tapped.startsWith("Tapped")) {
+            Result(true, true, "Sent \"${cmd.text}\" to ${contact.name} on WhatsApp.", irreversible = true)
+        } else {
+            Result(true, true, "Your WhatsApp chat with ${contact.name} is open with the message typed. Tap Send to send it.")
+        }
+    }
+
+    /** True when some element on the current screen shows [label] as its text or description. */
+    private fun screenShows(svc: JarvisAccessibilityService, label: String, exact: Boolean = true): Boolean =
+        svc.readScreen(150).elements.values.any { node ->
+            val shown = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
+            if (exact) shown.equals(label, ignoreCase = true) else shown.contains(label, ignoreCase = true)
+        }
+
+    /**
+     * Fast Telegram message: open Telegram, search the person's name, open the chat, type the text,
+     * and tap Send only after confirmation. Screen steps are best-effort: whatever step fails, the
+     * answer says exactly where it stopped instead of claiming the message was sent.
+     */
+    private fun sendTelegram(
+        cmd: FastCommand.SendTelegram,
+        recordStep: (String) -> Unit,
+        canAct: () -> Boolean,
+        asker: ((String) -> String?)?,
+    ): Result {
+        val pkg = "org.telegram.messenger"
+        val entry = installedApps().firstOrNull { it.packageName == pkg }
+            ?: return Result(true, false, "Telegram isn't installed on this phone.")
+        if (!resolver.hasContactsPermission()) {
+            askForPermissions()
+            return Result(true, false, "I need permission to read your contacts before I can message ${cmd.name}. I've opened the permission screen.")
+        }
+        // Name from contacts when possible; otherwise Telegram search can still find people by their spoken name.
+        val match = ContactMatcher.find(cmd.name, resolver.contacts())
+        var weak = match.how in setOf("fuzzy", "sound", "prefix")
+        val displayName: String
+        val searchName: String
+        when {
+            match.matches.isEmpty() -> {
+                displayName = cmd.name
+                searchName = cmd.name
+                weak = true // not in contacts: always confirm before sending
+            }
+            match.ambiguous -> {
+                val options = match.matches.joinToString(" or ") { it.name }
+                if (asker == null) return Result(true, false, "${cmd.name} matches $options. Please say the full name.")
+                val answer = asker("Which one: $options?")
+                val picked = ContactMatcher.pick(answer.orEmpty(), match.matches)
+                    ?: return Result(true, false, "I'm not sure which one you meant, so I haven't sent anything.")
+                displayName = picked.name
+                searchName = picked.name
+            }
+            else -> {
+                displayName = match.matches.single().name
+                searchName = displayName
+            }
+        }
+
+        var confirmed = !settings.confirmSensitive && !weak
+        if (settings.confirmSensitive || weak) {
+            if (asker != null) {
+                val answer = asker("Send \"${cmd.text}\" to $displayName on Telegram?")
+                if (!SensitiveActions.isYes(answer)) return Result(true, true, "Okay, I won't send it.")
+                confirmed = true
+            }
+        }
+        if (!canAct()) return Result(true, false, "Task stopped.")
+
+        val svc = a11y ?: run {
+            val ok = startLaunchIntent(pkg)
+            return Result(
+                true, ok,
+                if (ok) "I've opened Telegram. Turn on phone control in Friday and I'll search, type and send myself."
+                else "I couldn't open Telegram."
+            )
+        }
+        if (!svc.openPackage(pkg, entry.activity)) return Result(true, false, "I couldn't open Telegram.")
+        recordStep("Opened Telegram.")
+        if (!svc.waitForForeground(pkg, 6_000)) {
+            return Result(true, false, "I asked Telegram to open, but I couldn't confirm that it came to the front.")
+        }
+        if (!waitUntil(4_000) { screenShows(svc, "Search") }) {
+            return Result(true, false, "Telegram is open, but I can't find its search button. Please search for $displayName yourself.")
+        }
+        if (!svc.tapByText("Search", canAct).startsWith("Tapped")) {
+            return Result(true, false, "Telegram is open, but I couldn't tap its search button. Please search for $displayName yourself.")
+        }
+        Thread.sleep(600)
+        val typedName = try {
+            svc.typeText(null, searchName, false)
+        } catch (e: IllegalStateException) {
+            e.message ?: "No search field is focused."
+        }
+        if (!typedName.startsWith("Typed")) {
+            return Result(true, false, "Telegram search is open, but I couldn't type the name. Please type it yourself.")
+        }
+        recordStep("Searched Telegram for $displayName.")
+        if (!waitUntil(6_000) { screenShows(svc, searchName, exact = false) }) {
+            return Result(true, false, "Telegram search shows no result for $displayName. Check the screen.")
+        }
+        if (!svc.tapByText(searchName, canAct).startsWith("Tapped")) {
+            return Result(true, false, "I found $displayName in Telegram search, but couldn't open the chat. Tap it on the screen.")
+        }
+        recordStep("Opened the Telegram chat with $displayName.")
+        Thread.sleep(600)
+        svc.tapByText("Message", canAct) // focus the message field if it shows its hint; harmless if it does not
+        Thread.sleep(400)
+        val typed = try {
+            svc.typeText(null, cmd.text, false)
+        } catch (e: IllegalStateException) {
+            e.message ?: "No message field is focused."
+        }
+        if (!typed.startsWith("Typed")) {
+            return Result(true, false, "The Telegram chat with $displayName is open, but I couldn't type the message. Please type it yourself.")
+        }
+        recordStep("Typed the message in Telegram.")
+        if (!confirmed) {
+            return Result(true, true, "Your Telegram chat with $displayName is open with the message typed. Tap Send to send it.")
+        }
+        if (!canAct()) return Result(true, false, "Task stopped. The message is typed in Telegram but I haven't sent it.")
+        waitUntil(4_000) { screenShows(svc, "Send") }
+        val tapped = svc.tapByText("Send", canAct)
+        return if (tapped.startsWith("Tapped")) {
+            Result(true, true, "Sent \"${cmd.text}\" to $displayName on Telegram.", irreversible = true)
+        } else {
+            Result(true, true, "Your Telegram chat with $displayName is open with the message typed. Tap Send to send it.")
+        }
+    }
+
+    /** Reads the newest notifications aloud, or opens Android's notification-access settings when it is off. */
+    private fun readNotifications(): Result {
+        if (!FridayNotificationListener.connected) {
+            val opened = startIntent(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+            return Result(
+                true, false,
+                if (opened) {
+                    "Notification access is still off, so I can't read your notifications. I've opened Android Settings, turn on Friday there, " +
+                        "then say \"notifications padho\" again."
+                } else {
+                    "Notification access is off, so I can't read your notifications. Open Android Settings, go to Notifications, " +
+                        "then Device and app notifications, and turn on Friday."
+                }
+            )
+        }
+        val items = FridayNotificationListener.snapshot().take(5)
+        if (items.isEmpty()) return Result(true, true, "No new notifications right now.")
+        val parts = items.joinToString(" ") { item ->
+            val body = when {
+                item.title.isNotBlank() && item.text.isNotBlank() && !item.text.contains(item.title) -> "${item.title}: ${item.text}"
+                item.text.isNotBlank() -> item.text
+                else -> item.title
+            }
+            "${item.appLabel}: $body."
+        }
+        return Result(true, true, "Your latest notifications: $parts")
+    }
+
     private fun uriFor(n: PhoneNumber) = Uri.parse("tel:" + Uri.encode(n.number.filter { it.isDigit() || it == '+' }))
 
     private fun dialInstead(contact: ContactEntry, number: PhoneNumber): Result {
@@ -497,6 +734,40 @@ class FastActionExecutor(
     }
 
     // ---- Things Jarvis can answer itself ----
+
+    /**
+     * The facts of the morning brief without a greeting: date, time, battery, sound mode and next alarm.
+     * Used by the spoken "aaj ka plan" command and by the automatic first greeting of the day.
+     */
+    fun briefFacts(): String {
+        val now = Date()
+        val bm = app.getSystemService(BatteryManager::class.java)
+        val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val am = app.getSystemService(AudioManager::class.java)
+        val sound = when (am.ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> "Your phone is on silent"
+            AudioManager.RINGER_MODE_VIBRATE -> "Your phone is on vibrate"
+            else -> "Your phone sound is on"
+        }
+        val nextAlarm = app.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime
+        val alarmText = if (nextAlarm != null && nextAlarm > 0) {
+            " Your next alarm is at ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(nextAlarm))}."
+        } else ""
+        return "Today is ${SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now)}, and it's " +
+            "${SimpleDateFormat("h:mm a", Locale.getDefault()).format(now)}. " +
+            "Battery is at $level percent${if (bm.isCharging) " and charging" else ""}. $sound.$alarmText"
+    }
+
+    /** One instant answer: greeting plus [briefFacts]. */
+    private fun morningBrief(): Result {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val daypart = when (hour) {
+            in 4..11 -> "morning"
+            in 12..16 -> "afternoon"
+            else -> "evening"
+        }
+        return Result(true, true, "Good $daypart, sir. I am Friday. ${briefFacts()}")
+    }
 
     private fun ask(kind: QueryKind): Result = when (kind) {
         QueryKind.TIME -> Result(true, true, "It's ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())}.")
@@ -581,7 +852,7 @@ class FastActionExecutor(
                 val items = store.all()
                 if (items.isEmpty()) Result(true, true, "I haven't saved anything yet.")
                 else Result(true, true, "I remember ${items.size} ${if (items.size == 1) "thing" else "things"}. " +
-                    "The latest: ${items.take(3).joinToString("; ") { it.title }}. Open Memories in Jarvis to see or change them.")
+                    "The latest: ${items.take(3).joinToString("; ") { it.title }}. Open Memories in Friday to see or change them.")
             }
         }
     }

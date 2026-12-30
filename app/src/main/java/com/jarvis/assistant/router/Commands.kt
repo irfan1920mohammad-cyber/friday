@@ -35,6 +35,21 @@ sealed interface FastCommand {
 
     /** "call Rahul": the name is looked up in the contacts, never guessed between two people. */
     data class CallContact(val name: String) : FastCommand
+
+    /**
+     * "Rahul ko WhatsApp par message karo: main aa raha hoon": opens that WhatsApp chat with the text
+     * ready, and taps Send only after the user confirms. No language model round-trip, so it is fast.
+     */
+    data class SendWhatsApp(val name: String, val text: String) : FastCommand
+
+    /** "morning brief" / "aaj ka plan": time, date, battery, sound mode and next alarm in one answer. */
+    data object MorningBrief : FastCommand
+
+    /** "Rahul ko Telegram par message karo …": searches the chat in Telegram and sends only after confirmation. */
+    data class SendTelegram(val name: String, val text: String) : FastCommand
+
+    /** "notifications padho": reads the newest notifications aloud (needs Android notification access). */
+    data object ReadNotifications : FastCommand
     data class TapText(val text: String) : FastCommand
     data class TypeText(val text: String) : FastCommand
     data object Screenshot : FastCommand

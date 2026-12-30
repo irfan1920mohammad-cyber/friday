@@ -16,13 +16,13 @@ object Persona {
     }
 
     /** First wake of the day, when nothing has been asked yet. */
-    fun greeting(hour: Int): String = "Hello sir, good ${daypart(hour).word}. What's the task for today?"
+    fun greeting(hour: Int): String = "Hello sir, good ${daypart(hour).word}. I am Friday. What's the task for today?"
 
     /** First wake of the day, when a command came with it: the greeting is folded into the reply. */
     fun greetingPrefix(hour: Int): String = "Good ${daypart(hour).word}, sir."
 
     /** All three greetings, so the voice can pre-render them and speak them with no delay. */
-    val ALL_GREETINGS: List<String> = Daypart.entries.map { "Hello sir, good ${it.word}. What's the task for today?" }
+    val ALL_GREETINGS: List<String> = Daypart.entries.map { "Hello sir, good ${it.word}. I am Friday. What's the task for today?" }
 
     /** Short acknowledgements for slow requests. Never used for instant commands. */
     val ACKNOWLEDGEMENTS = listOf("One moment.", "Let me check.", "Working on it.", "Give me a second.")
