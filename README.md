@@ -9,11 +9,17 @@
 > with a Hinglish-first female voice persona and a hybrid online + offline AI brain.
 > *"Hey Friday, WhatsApp kholo."* Full plan and roadmap: [FRIDAY.md](FRIDAY.md).
 
-## Jarvis (upstream base)
+## Friday — bolo, phone chalegi
 
-**A voice assistant for Android that uses your phone for you.**
+**An advanced Android AI assistant that uses your phone for you — in English, Hinglish and Hindi.**
 
-Say *"Hey Jarvis, text Mum I'm on my way"* and Jarvis opens the app, finds the chat, drafts the message and lets you review and tap Send on your phone. It works with Claude, OpenAI, or a model running on your own computer.
+Say *"Hey Friday, Rahul ko WhatsApp karo: main aa raha hoon"* and Friday finds the chat, types the
+message, confirms with you once, and sends it — fast, without waiting for a cloud model. It can also
+message on Telegram, read your notifications aloud, give a morning brief, control any app by voice,
+and chat with Claude, OpenAI, Gemini, Groq or a model running on your own computer.
+
+> Friday is built on the proven open-source [Jarvis](https://github.com/judejulius/jarvis) engine
+> (GPL-3.0) with the upgrades listed in [FRIDAY.md](FRIDAY.md).
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](#requirements)
@@ -24,10 +30,8 @@ Say *"Hey Jarvis, text Mum I'm on my way"* and Jarvis opens the app, finds the c
 
 <br />
 
-<img src="docs/images/home.png" alt="Home screen" width="200" />&nbsp;
-<img src="docs/images/models.png" alt="Models" width="200" />&nbsp;
-<img src="docs/images/settings.png" alt="Settings" width="200" />&nbsp;
-<img src="docs/images/downloads.png" alt="Setup" width="200" />
+<img src="docs/images/friday-preview.png" alt="Friday app preview: home with voice orb, WhatsApp task screen, and AI models with Emma voice" width="820" />
+<br /><em>Friday preview — home screen with wake word, a WhatsApp task in progress, and the hybrid AI + voice settings.</em>
 
 </div>
 
@@ -35,7 +39,7 @@ Say *"Hey Jarvis, text Mum I'm on my way"* and Jarvis opens the app, finds the c
 
 ## Table of contents
 
-- [Why Jarvis?](#why-jarvis)
+- [Why Friday?](#why-friday)
 - [Features](#features)
 - [Install](#install)
 - [First-time setup](#first-time-setup)
@@ -51,9 +55,9 @@ Say *"Hey Jarvis, text Mum I'm on my way"* and Jarvis opens the app, finds the c
 - [Acknowledgements](#acknowledgements)
 - [License](#license)
 
-## Why Jarvis?
+## Why Friday?
 
-Phone assistants can answer questions, but most of them can't use your apps for you. Jarvis can. It reads the screen through Android's accessibility service, decides what to tap and type with the AI model you choose, and keeps going until the job is done.
+Phone assistants can answer questions, but most of them can't use your apps for you. Friday can. It reads the screen through Android's accessibility service, decides what to tap and type with the AI model you choose, and keeps going until the job is done.
 
 - **Hands-free.** Wake word detection, speech recognition and the voice all run on the phone.
 - **Your choice of model.** Use Claude, OpenAI, Gemini, Groq or OpenRouter, or keep everything at home with LM Studio or Ollama.
@@ -127,11 +131,11 @@ Routine steps run locally on an unlocked phone. If a step fails, Jarvis tells yo
 - An API key for a cloud model, **or** a computer running LM Studio or Ollama.
 
 ### Download
-1. Get the latest `Jarvis-*.apk` from [**Releases**](https://github.com/judejulius/jarvis/releases).
+1. Get the Friday APK built from this repo: open the [**Actions**](https://github.com/irfan1920mohammad-cyber/friday/actions) tab, open the latest successful CI run, and download the **`friday-debug-apk`** artifact (a zip containing the APK).
 2. Open it on your phone. If asked, allow your browser or file manager to **install unknown apps**.
-3. Open Jarvis and follow the setup walkthrough.
+3. Open Friday and follow the setup walkthrough.
 
-> Jarvis is not on the Play Store. Google restricts apps that use the accessibility service the way Jarvis does, so it's distributed for sideloading.
+> Friday is not on the Play Store. Google restricts apps that use the accessibility service the way Friday does, so it's distributed for sideloading. (The upstream Jarvis releases are at [judejulius/jarvis](https://github.com/judejulius/jarvis/releases).)
 
 ## First-time setup
 
